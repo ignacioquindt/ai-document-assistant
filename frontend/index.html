@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Document Assistant</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', sans-serif; background: #f5f5f5; color: #1a1a1a; min-height: 100vh; }
+  header { background: #fff; border-bottom: 1px solid #e5e5e5; padding: 1rem 2rem; display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 1.2rem; font-weight: 600; }
+  header .badge { font-size: 0.75rem; background: #e8f5e9; color: #2e7d32; padding: 2px 10px; border-radius: 12px; }
+  .container { max-width: 860px; margin: 2rem auto; padding: 0 1rem; display: flex; flex-direction: column; gap: 1.5rem; }
+  .card { background: #fff; border-radius: 12px; border: 1px solid #e5e5e5; padding: 1.5rem; }
+  .card h2 { font-size: 1rem; font-weight: 600; margin-bottom: 1rem; }
+  .upload-area { border: 2px dashed #d0d0d0; border-radius: 8px; padding: 2.5rem; text-align: center; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+  .upload-area:hover, .upload-area.dragging { border-color: #1a73e8; background: #f0f7ff; }
+  .upload-area input { display: none; }
+  .upload-area .icon { font-size: 2.5rem; margin-bottom: 0.75rem; }
+  .upload-area p { color: #777; font-size: 0.85rem; margin-top: 0.4rem; }
+  .file-info { display: flex; align-items: center; gap: 10px; padding: 0.75rem 1rem; background: #f9f9f9; border-radius: 8px; border: 1px solid #e5e5e5; margin-top: 1rem; }
+  .file-info span { font-size: 0.85rem; color: #444; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn { background: #1a73e8; color: #fff; border: none; border-radius: 8px; padding: 0.6rem 1.4rem; font-size: 0.9rem; cursor: pointer; transition: background 0.2s; white-space: nowrap; }
+  .btn:hover { background: #1557b0; }
+  .btn:disabled { background: #b0c4e8; cursor: not-allowed; }
+  .summary-box { background: #f9f9f9; border-radius: 8px; padding: 1rem 1.25rem; font-size: 0.9rem; line-height: 1.8; color: #333; border-left: 3px solid #1a73e8; white-space: pre-wrap; }
+  .chat { display: flex; flex-direction: column; gap: 0.75rem; max-height: 380px; overflow-y: auto; padding-right: 4px; margin-bottom: 1rem; }
+  .msg { padding: 0.75rem 1rem; border-radius: 10px; font-size: 0.9rem; line-height: 1.65; max-width: 85%; white-space: pre-wrap; }
+  .msg.user { background: #1a73e8; color: #fff; align-self: flex-end; border-bottom-right-radius: 3px; }
+  .msg.ai { background: #f1f3f4; color: #222; align-self: flex-start; border-bottom-left-radius: 3px; }
+  .msg.thinking { color: #888; font-style: italic; }
+  .input-row { display: flex; gap: 8px; }
+  .input-row input { flex: 1; padding: 0.65rem 1rem; border: 1px solid #ddd; border-radius: 8px; font-size: 0.9rem; outline: none; font-family: inherit; }
+  .input-row input:focus { border-color: #1a73e8; }
+  .hidden { display: none; }
+  .loading-row { display: flex; align-items: center; gap: 8px; color: #888; font-size: 0.85rem; padding: 0.5rem 0; }
+  .dot { width: 6px; height: 6px; background: #1a73e8; border-radius: 50%; animation: bounce 1s infinite; }
+  .dot:nth-child(2) { animation-delay: 0.15s; }
+  .dot:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-6px)} }
+  .status-badge { font-size: 0.72rem; padding: 2px 8px; border-radius: 10px; margin-left: 8px; }
+  .status-badge.ok { background: #e8f5e9; color: #2e7d32; }
+  .status-badge.loading { background: #fff3e0; color: #e65100; }
+</style>
+</head>
+<body>
+<header>
+  <div style="font-size:1.5rem">📄</div>
+  <h1>AI Document Assistant</h1>
+  <span class="badge">Groq · LLaMA 3</span>
+</header>
+<div class="container">
+  <div class="card">
+    <h2>📁 Subir documento</h2>
+    <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+      <div class="icon">☁️</div>
+      <strong>Hacé click o arrastrá un archivo aquí</strong>
+      <p>PDF o TXT — el contenido se procesa con IA</p>
+      <input type="file" id="fileInput" accept=".pdf,.txt">
+    </div>
+    <div class="file-info hidden" id="fileInfo">
+      <span>📎 </span><span id="fileName">—</span>
+      <button class="btn" id="uploadBtn" onclick="uploadDocument()">Procesar con IA</button>
+    </div>
+  </div>
+  <div class="card hidden" id="summaryCard">
+    <h2>✨ Resumen automático <span class="status-badge loading" id="summaryBadge">procesando...</span></h2>
+    <div class="loading-row" id="summaryLoading">
+      <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+      <span>LLaMA está leyendo el documento...</span>
+    </div>
+    <div class="summary-box hidden" id="summaryText"></div>
+  </div>
+  <div class="card hidden" id="chatCard">
+    <h2>💬 Preguntas sobre el documento</h2>
+    <div class="chat" id="chatMessages">
+      <div class="msg ai">¡Listo! Ya leí el documento. Haceme todas las preguntas que quieras sobre su contenido.</div>
+    </div>
+    <div class="input-row">
+      <input type="text" id="questionInput" placeholder="¿Qué querés saber del documento?" onkeydown="if(event.key==='Enter')askQuestion()">
+      <button class="btn" id="askBtn" onclick="askQuestion()">Enviar</button>
+    </div>
+  </div>
+</div>
+<script>
+const API = 'http://localhost:8000/api/v1';
+let documentId = null;
+const fileInput = document.getElementById('fileInput');
+const uploadArea = document.getElementById('uploadArea');
+fileInput.addEventListener('change', () => {
+  const f = fileInput.files[0];
+  if (!f) return;
+  document.getElementById('fileName').textContent = f.name;
+  document.getElementById('fileInfo').classList.remove('hidden');
+});
+uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragging'); });
+uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragging'));
+uploadArea.addEventListener('drop', e => {
+  e.preventDefault(); uploadArea.classList.remove('dragging');
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  fileInput.files = e.dataTransfer.files;
+  document.getElementById('fileName').textContent = f.name;
+  document.getElementById('fileInfo').classList.remove('hidden');
+});
+async function uploadDocument() {
+  const file = fileInput.files[0]; if (!file) return;
+  const btn = document.getElementById('uploadBtn');
+  btn.disabled = true; btn.textContent = 'Procesando...';
+  document.getElementById('summaryCard').classList.remove('hidden');
+  document.getElementById('summaryLoading').classList.remove('hidden');
+  document.getElementById('summaryText').classList.add('hidden');
+  document.getElementById('summaryBadge').textContent = 'procesando...';
+  document.getElementById('summaryBadge').className = 'status-badge loading';
+  const form = new FormData(); form.append('file', file);
+  try {
+    const res = await fetch(API + '/documents/upload', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Error desconocido');
+    documentId = data.document_id;
+    document.getElementById('summaryLoading').classList.add('hidden');
+    document.getElementById('summaryText').textContent = data.summary;
+    document.getElementById('summaryText').classList.remove('hidden');
+    document.getElementById('summaryBadge').textContent = 'listo ✓';
+    document.getElementById('summaryBadge').className = 'status-badge ok';
+    document.getElementById('chatCard').classList.remove('hidden');
+  } catch (err) {
+    document.getElementById('summaryLoading').classList.add('hidden');
+    document.getElementById('summaryText').textContent = 'Error: ' + err.message;
+    document.getElementById('summaryText').classList.remove('hidden');
+    document.getElementById('summaryBadge').textContent = 'error';
+  }
+  btn.disabled = false; btn.textContent = 'Procesar con IA';
+}
+async function askQuestion() {
+  const input = document.getElementById('questionInput');
+  const q = input.value.trim(); if (!q || !documentId) return;
+  const chat = document.getElementById('chatMessages');
+  input.value = ''; document.getElementById('askBtn').disabled = true;
+  const uMsg = document.createElement('div');
+  uMsg.className = 'msg user'; uMsg.textContent = q; chat.appendChild(uMsg);
+  const tMsg = document.createElement('div');
+  tMsg.className = 'msg ai thinking'; tMsg.textContent = 'Pensando...'; chat.appendChild(tMsg);
+  chat.scrollTop = chat.scrollHeight;
+  try {
+    const res = await fetch(API + '/documents/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ document_id: documentId, question: q })
+    });
+    const data = await res.json();
+    tMsg.classList.remove('thinking');
+    tMsg.textContent = data.answer || data.detail || 'Sin respuesta';
+  } catch (err) {
+    tMsg.classList.remove('thinking');
+    tMsg.textContent = 'No se pudo conectar con la API.';
+  }
+  document.getElementById('askBtn').disabled = false;
+  chat.scrollTop = chat.scrollHeight;
+}
+</script>
+</body>
+</html>
